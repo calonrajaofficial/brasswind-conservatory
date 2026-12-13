@@ -3,11 +3,11 @@
 // brass gates: routes open and close on a visible countdown, thorns tax
 // shortcuts, shears cut one hedge, and a gust turns every gate at a price.
 import {
-  BOARD, DIRS, GUST_COOLDOWN_SECONDS, GUST_COST_SECONDS, LEVELS,
+  DIRS, GUST_COOLDOWN_SECONDS, GUST_COST_SECONDS, LEVELS,
   SEEDS_TO_OPEN, SIDEBAR, THORN_PENALTY_SECONDS,
 } from './config.js';
 import { canMove, cellIndex, findPath, generateMaze, solutionLength } from './maze.js';
-import { BUTTONS, drawGame } from './render.js';
+import { BUTTONS, drawGame, screenToCell } from './render.js';
 import { bindInput } from './input.js';
 import { isMuted, setMuted, sounds } from './audio.js';
 
@@ -20,7 +20,7 @@ const state = {
   phase: 'title', clock: 0, levelIndex: 0, levelName: '', par: 0,
   maze: null, player: { x: 0, y: 0 }, renderX: 0, renderY: 0,
   facing: DIRS[1], moving: false, moveQueue: [], walkPath: [],
-  explored: new Set(), cutWalls: new Set(),
+  explored: new Set(), cutWalls: new Set(), trail: [],
   seedsHeld: 0, totalSeeds: 0, shears: 0, thornHits: 0,
   time: 0, steps: 0, score: 0, rank: '',
   gateTimer: 0, gatePeriod: 16, gustCooldown: 0,
@@ -50,7 +50,7 @@ function startLevel(index) {
   state.renderX = state.player.x; state.renderY = state.player.y;
   state.facing = DIRS[1];
   state.moveQueue = []; state.walkPath = [];
-  state.explored = new Set(); state.cutWalls = new Set();
+  state.explored = new Set(); state.cutWalls = new Set(); state.trail = [{ ...state.player }];
   state.seedsHeld = 0; state.shears = level.shears;
   state.gatePeriod = level.gatePeriod;
   state.gateTimer = level.gatePeriod;
@@ -82,6 +82,8 @@ function tryStep(dir) {
     return false;
   }
   state.player = { x: x + dir.dx, y: y + dir.dy };
+  state.trail.push({ ...state.player });
+  if (state.trail.length > 90) state.trail.shift();
   state.steps++;
   state.moving = true;
   sounds.step();
@@ -161,7 +163,7 @@ function clickAt(x, y) {
   if (state.phase !== 'playing') { confirm(); return; }
   for (const button of BUTTONS) {
     if (x >= SIDEBAR.x + 18 && x <= SIDEBAR.x + SIDEBAR.width - 18 &&
-        y >= button.y && y <= button.y + 38) {
+        y >= button.y && y <= button.y + 40) {
       if (button.id === 'gust') useGust();
       else if (button.id === 'shears') useShears();
       else if (button.id === 'pause') togglePause();
@@ -169,8 +171,8 @@ function clickAt(x, y) {
       return;
     }
   }
-  const cx = Math.floor((x - BOARD.x) / BOARD.cell);
-  const cy = Math.floor((y - BOARD.y) / BOARD.cell);
+  const cell = screenToCell(x, y);
+  const cx = cell.x, cy = cell.y;
   if (cx < 0 || cy < 0 || cx >= state.maze.cols || cy >= state.maze.rows) return;
   const path = findPath(state.maze, state.player, { x: cx, y: cy }, state.cutWalls);
   if (path && path.length > 1) state.walkPath = path.slice(1);
@@ -249,8 +251,8 @@ function poseForShot(kind) {
   } else if (kind === 'play' || kind === 'deep') {
     startLevel(kind === 'play' ? 1 : 2);
     state.time = kind === 'play' ? 138 : 264;
-    state.steps = kind === 'play' ? 74 : 141;
-    state.score = kind === 'play' ? 620 : 1080;
+    state.steps = kind === 'play' ? 58 : 96;
+    state.score = kind === 'play' ? 620 : 980;
     state.totalSeeds = kind === 'play' ? 5 : 8;
     // Walk the true solution partway, collecting seeds on the way.
     const targets = [...state.maze.seeds.slice(0, 2), state.maze.exit];
@@ -264,25 +266,34 @@ function poseForShot(kind) {
       }
     }
     state.time = kind === 'play' ? 138 : 264;
-    state.steps = kind === 'play' ? 74 : 141;
-    state.score = kind === 'play' ? 620 : 1080;
+    state.steps = kind === 'play' ? 58 : 96;
+    state.score = kind === 'play' ? 620 : 980;
     state.message = kind === 'play'
       ? '☀ Sun-seed 2 of 3 gathered!'
       : '🌬 The wind turns the gates…';
     state.messageUntil = state.clock + 999;
     state.gateTimer = kind === 'play' ? 5 : 3;
   } else if (kind === 'end') {
+    // Final run at the blazing EXIT arch: all 3 seeds held, map filled,
+    // the gardener a few steps from the gold gate — gameplay, not a panel.
     startLevel(2);
-    state.time = 342; state.steps = 388; state.score = 1640;
-    state.totalSeeds = 9; state.thornHits = 2; state.seedsHeld = 3;
+    state.totalSeeds = 9; state.thornHits = 2;
     for (let y = 0; y < state.maze.rows; y++) for (let x = 0; x < state.maze.cols; x++) {
       state.explored.add(cellIndex(state.maze, x, y));
     }
     state.maze.seeds.forEach((s) => { s.taken = true; });
-    state.player = { ...state.maze.exit };
-    state.rank = '🌟 Head Gardener';
-    state.phase = 'won';
-    state.message = '';
+    state.seedsHeld = 3;
+    const path = findPath(state.maze, state.player, state.maze.exit, state.cutWalls) || [];
+    for (const cell of path.slice(1, Math.max(2, path.length - 4))) {
+      const dir = DIRS.find((d) => state.player.x + d.dx === cell.x && state.player.y + d.dy === cell.y);
+      if (dir) tryStep(dir);
+      if (state.phase !== 'playing') break;
+    }
+    state.phase = 'playing';
+    state.time = 318; state.steps = 264; state.score = 1540;
+    state.gateTimer = 4;
+    state.message = '☀☀☀ EXIT OPEN — run for the gold arch!';
+    state.messageUntil = state.clock + 999;
   }
   state.renderX = state.player.x; state.renderY = state.player.y;
   state.moving = false;

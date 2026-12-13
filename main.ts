@@ -1,4 +1,4 @@
-// Brasswind Conservatory entrypoint: hands the turning hedge maze in game/ to the judge.
+// Brasswind Conservatory v2 entrypoint: hands the raised isometric turning hedge maze in game/ to the judge — 3 sun-seeds, 7 wind-turned brass gates, golden EXIT arch, decision panel pricing gust vs wait.
 // A working best-game-01 entry (Node 22, standard library only): the game is this directory's
 // game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
 // modules, no library and no network request), and the program hands it in. It copies game/ and
